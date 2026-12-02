@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SRV · Primera experiencia XR</title>
+    <!-- A-Frame con versión fija: la escena no cambia sola si sale otra versión -->
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+    <script>
+      // ---------------------------------------------------------------
+      // pose-panel: en cada cuadro muestra la posición (m) y la rotación (°)
+      // de la cámara. En ventana mágica la posición queda fija (3DoF);
+      // en modo AR o en un visor Quest cambia al caminar (6DoF).
+      // ---------------------------------------------------------------
+      AFRAME.registerComponent('pose-panel', {
+        init: function () {
+          // Se crean una sola vez y se reutilizan (evita tirones por basura)
+          this.p = new THREE.Vector3();
+          this.q = new THREE.Quaternion();
+          this.e = new THREE.Euler();
+        },
+        tick: function () {
+          const cam = this.el.sceneEl.camera;
+          if (!cam) return;
+          cam.getWorldPosition(this.p);
+          cam.getWorldQuaternion(this.q);
+          this.e.setFromQuaternion(this.q, 'YXZ');      // guiñada, cabeceo, alabeo
+          const g = THREE.MathUtils.radToDeg;           // radianes -> grados
+          this.el.setAttribute('text', 'value',
+            'pos (m): ' + this.p.x.toFixed(2) + '  ' + this.p.y.toFixed(2) + '  ' + this.p.z.toFixed(2) + '\n' +
+            'rot (°): yaw ' + g(this.e.y).toFixed(0) +
+            '  pitch ' + g(this.e.x).toFixed(0) +
+            '  roll ' + g(this.e.z).toFixed(0));
+        }
+      });
+
+      // ---------------------------------------------------------------
+      // frame-meter: una vez por segundo muestra el tiempo promedio por
+      // cuadro, el PEOR cuadro y los fps equivalentes.
+      // ---------------------------------------------------------------
+      AFRAME.registerComponent('frame-meter', {
+        init: function () { this.tiempos = []; this.acum = 0; },
+        tick: function (time, delta) {
+          if (!delta) return;
+          this.tiempos.push(delta);
+          this.acum += delta;
+          if (this.acum >= 1000) {
+            const n = this.tiempos.length;
+            const prom = this.tiempos.reduce((a, b) => a + b, 0) / n;
+            const peor = Math.max(...this.tiempos);
+            this.el.setAttribute('text', 'value',
+              'cuadro: ' + prom.toFixed(1) + ' ms (peor ' + peor.toFixed(1) + ' ms) · ' +
+              (1000 / prom).toFixed(0) + ' fps');
+            this.tiempos = []; this.acum = 0;
+          }
+        }
+      });
+    </script>
+  </head>
+  <body>
+    <!-- XRMode "xr" muestra los botones VR y AR cuando el navegador los ofrece -->
+    <a-scene xr-mode-ui="XRMode: xr" renderer="colorManagement: true">
+
+      <!-- Cámara a 1,60 m (altura de los ojos) con el panel siempre delante -->
+      <a-entity camera look-controls wasd-controls position="0 1.6 0">
+        <a-entity pose-panel position="0 -0.22 -0.8"
+                  text="value: ...; align: center; width: 0.9; color: #111"></a-entity>
+        <a-entity frame-meter position="0 -0.32 -0.8"
+                  text="value: midiendo...; align: center; width: 0.9; color: #C0392B"></a-entity>
+      </a-entity>
+
+      <!-- Objetos de la escena: la cámara mira hacia z NEGATIVO, por eso todos tienen z < 0 -->
+      <a-box      position="-1 0.5 -3" rotation="0 45 0" color="#2E86DE"></a-box>
+      <a-sphere   position="0 1.25 -5" radius="1.25" color="#E74C3C"></a-sphere>
+      <a-cylinder position="1 0.75 -3" radius="0.5" height="1.5" color="#F1C40F"></a-cylinder>
+      <a-text value="Tu nombre aquí" position="0 2.8 -4" align="center" width="6" color="#1B2631"></a-text>
+
+      <!-- Piso y cielo: se ocultan en modo AR para ver el mundo real -->
+      <a-plane position="0 0 -4" rotation="-90 0 0" width="4" height="4"
+               color="#7BC8A4" hide-on-enter-ar></a-plane>
+      <a-sky color="#ECECEC" hide-on-enter-ar></a-sky>
+
+      <a-light type="ambient" intensity="0.7"></a-light>
+      <a-light type="directional" position="1 2 1" intensity="0.8"></a-light>
+    </a-scene>
+  </body>
+</html>
