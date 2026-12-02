@@ -123,12 +123,88 @@
               }
             } else if (data.accion === 'limpiar') {
               while (cont.firstChild) cont.removeChild(cont.firstChild);
+            } else if (data.accion === 'latencia') {
+              const raiz = document.getElementById('raiz');
+              const pasos = [0, 100, 250];
+              const actual = raiz.getAttribute('latencia').ms;
+              const sig = pasos[(pasos.indexOf(actual) + 1) % pasos.length];
+              raiz.setAttribute('latencia', 'ms', sig);
+              el.querySelector('a-text').setAttribute('value', 'LATENCIA ' + sig + ' ms');
+            } else if (data.accion === 'foto360') {
+              alternarFoto360(el);
             } else if (data.accion === 'colores') {
               document.querySelectorAll('[tocable]').forEach(o => o.emit('click'));
             }
           });
         }
       });
+
+      // ---------------------------------------------------------------
+      // latencia: SIMULA un casco lento. Muestra el mundo como se veria desde
+      // donde estaba tu cabeza hace X ms. Truco: a la raiz del mundo se le aplica
+      // M = cabeza_ahora * inversa(cabeza_antes), asi la camara "ve el pasado".
+      // OJO: marea a proposito. Usarlo pocos segundos y sentado.
+      // ---------------------------------------------------------------
+      AFRAME.registerComponent('latencia', {
+        schema: { ms: { type: 'number', default: 0 } },
+        init: function () { this.buf = []; this.inv = new THREE.Matrix4(); },
+        tick: function () {
+          const cam = this.el.sceneEl.camera;
+          if (!cam) return;
+          const o = this.el.object3D;
+          if (this.data.ms === 0) {
+            if (!o.matrixAutoUpdate) {
+              o.matrixAutoUpdate = true;
+              o.position.set(0, 0, 0); o.quaternion.identity(); o.scale.set(1, 1, 1);
+            }
+            this.buf.length = 0;
+            return;
+          }
+          cam.updateMatrixWorld();
+          const ahora = performance.now();
+          this.buf.push({ t: ahora, m: cam.matrixWorld.clone() });
+          // nos quedamos con la pose mas reciente que tenga al menos "ms" de antiguedad
+          while (this.buf.length > 1 && ahora - this.buf[1].t >= this.data.ms) this.buf.shift();
+          this.inv.copy(this.buf[0].m).invert();
+          o.matrixAutoUpdate = false;
+          o.matrix.multiplyMatrices(cam.matrixWorld, this.inv);
+          o.matrixWorldNeedsUpdate = true;
+        }
+      });
+
+      // Foto 360: primero busca foto360.jpg en este mismo repositorio;
+      // si no existe, intenta una foto 360 de ejemplo de A-Frame.
+      const FOTO_LOCAL = 'foto360.jpg';
+      const FOTO_EJEMPLO = 'https://cdn.aframe.io/360-image-gallery-boilerplate/img/city.jpg';
+      let modo360 = false;
+      function alternarFoto360(boton) {
+        const cielo = document.getElementById('cielo');
+        const ocultar = [document.getElementById('mundo'), document.getElementById('estrellas')];
+        const texto = boton.querySelector('a-text');
+        if (modo360) {
+          cielo.removeAttribute('src');
+          cielo.setAttribute('color', '#0B1026');
+          ocultar.forEach(e => e.setAttribute('visible', true));
+          texto.setAttribute('value', 'FOTO 360');
+          modo360 = false;
+          return;
+        }
+        texto.setAttribute('value', 'cargando...');
+        const probar = (url, siFalla) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => {
+            cielo.setAttribute('color', '#FFFFFF');
+            cielo.setAttribute('src', url);
+            ocultar.forEach(e => e.setAttribute('visible', false));
+            texto.setAttribute('value', 'VOLVER 3D');
+            modo360 = true;
+          };
+          img.onerror = siFalla;
+          img.src = url;
+        };
+        probar(FOTO_LOCAL, () => probar(FOTO_EJEMPLO, () => texto.setAttribute('value', 'falta foto360')));
+      }
     </script>
   </head>
   <body>
@@ -161,8 +237,9 @@
       <a-entity hand-tracking-controls="hand: right"></a-entity>
 
       <!-- ===== Cielo nocturno y estrellas (se ocultan en AR para ver el aula real) ===== -->
-      <a-sky color="#0B1026" hide-on-enter-ar></a-sky>
-      <a-entity estrellas hide-on-enter-ar></a-entity>
+      <a-entity id="raiz" latencia="ms: 0">
+      <a-sky id="cielo" color="#0B1026" hide-on-enter-ar></a-sky>
+      <a-entity id="estrellas" estrellas hide-on-enter-ar></a-entity>
 
       <!-- ===== Todo el mundo cuelga de #mundo: en AR se mueve completo al piso que toques ===== -->
       <a-entity id="mundo">
@@ -200,19 +277,6 @@
         <!-- Letrero: cada estudiante pone aqui su nombre -->
         <a-text value="Tu nombre aqui" position="0 4.3 -6.5" align="center" width="8" color="#FFFFFF"></a-text>
 
-        <!-- Panel de control flotante (clic, toque o laser) -->
-        <a-entity position="0 1.15 -2" rotation="-25 0 0">
-          <a-plane boton="accion: colores; color: #34495E" color="#34495E" position="-0.55 0 0" width="0.5" height="0.18">
-            <a-text value="COLORES" align="center" width="1.6" position="0 0 0.01"></a-text>
-          </a-plane>
-          <a-plane boton="accion: estres; color: #922B21" color="#922B21" position="0 0 0" width="0.5" height="0.18">
-            <a-text value="+300 ESFERAS" align="center" width="1.6" position="0 0 0.01"></a-text>
-          </a-plane>
-          <a-plane boton="accion: limpiar; color: #1D8348" color="#1D8348" position="0.55 0 0" width="0.5" height="0.18">
-            <a-text value="LIMPIAR" align="center" width="1.6" position="0 0 0.01"></a-text>
-          </a-plane>
-        </a-entity>
-
         <!-- Aqui caen las esferas de la prueba de estres -->
         <a-entity id="estres"></a-entity>
       </a-entity>
@@ -220,6 +284,26 @@
       <a-light type="ambient" intensity="0.55"></a-light>
       <a-light type="directional" position="2 4 1" intensity="0.9"></a-light>
       <a-light type="point" position="0 3 -4" intensity="0.6" color="#48CAE4"></a-light>
+      </a-entity><!-- fin raiz -->
+
+      <!-- Panel de control flotante (clic, toque o laser). Fuera de #mundo para que no se oculte. -->
+      <a-entity id="controles" position="0 1.15 -2" rotation="-25 0 0">
+        <a-plane boton="accion: colores; color: #34495E" color="#34495E" position="-0.55 0.11 0" width="0.5" height="0.18">
+          <a-text value="COLORES" align="center" width="1.6" position="0 0 0.01"></a-text>
+        </a-plane>
+        <a-plane boton="accion: estres; color: #922B21" color="#922B21" position="0 0.11 0" width="0.5" height="0.18">
+          <a-text value="+300 ESFERAS" align="center" width="1.6" position="0 0 0.01"></a-text>
+        </a-plane>
+        <a-plane boton="accion: limpiar; color: #1D8348" color="#1D8348" position="0.55 0.11 0" width="0.5" height="0.18">
+          <a-text value="LIMPIAR" align="center" width="1.6" position="0 0 0.01"></a-text>
+        </a-plane>
+        <a-plane boton="accion: latencia; color: #6C3483" color="#6C3483" position="-0.28 -0.11 0" width="0.5" height="0.18">
+          <a-text value="LATENCIA 0 ms" align="center" width="1.6" position="0 0 0.01"></a-text>
+        </a-plane>
+        <a-plane boton="accion: foto360; color: #1F618D" color="#1F618D" position="0.28 -0.11 0" width="0.5" height="0.18">
+          <a-text value="FOTO 360" align="center" width="1.6" position="0 0 0.01"></a-text>
+        </a-plane>
+      </a-entity>
     </a-scene>
   </body>
 </html>
