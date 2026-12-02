@@ -3,18 +3,19 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>SRV · Primera experiencia XR</title>
-    <!-- A-Frame con versión fija: la escena no cambia sola si sale otra versión -->
+    <title>SRV - Primera experiencia XR</title>
+    <!-- A-Frame con version fija: la escena no cambia sola si sale otra version -->
     <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
     <script>
+      // NOTA: la letra por defecto de A-Frame no trae tildes ni el simbolo de grados,
+      // por eso los textos de la escena van sin tildes.
+
       // ---------------------------------------------------------------
-      // pose-panel: en cada cuadro muestra la posición (m) y la rotación (°)
-      // de la cámara. En ventana mágica la posición queda fija (3DoF);
-      // en modo AR o en un visor Quest cambia al caminar (6DoF).
+      // pose-panel: posicion (m) y rotacion (grados) de la camara en cada cuadro.
+      // Ventana magica: la posicion queda fija (3DoF). Modo AR o visor Quest: cambia (6DoF).
       // ---------------------------------------------------------------
       AFRAME.registerComponent('pose-panel', {
         init: function () {
-          // Se crean una sola vez y se reutilizan (evita tirones por basura)
           this.p = new THREE.Vector3();
           this.q = new THREE.Quaternion();
           this.e = new THREE.Euler();
@@ -24,19 +25,17 @@
           if (!cam) return;
           cam.getWorldPosition(this.p);
           cam.getWorldQuaternion(this.q);
-          this.e.setFromQuaternion(this.q, 'YXZ');      // guiñada, cabeceo, alabeo
-          const g = THREE.MathUtils.radToDeg;           // radianes -> grados
+          this.e.setFromQuaternion(this.q, 'YXZ');
+          const g = THREE.MathUtils.radToDeg;
           this.el.setAttribute('text', 'value',
             'pos (m): ' + this.p.x.toFixed(2) + '  ' + this.p.y.toFixed(2) + '  ' + this.p.z.toFixed(2) + '\n' +
-            'rot (°): yaw ' + g(this.e.y).toFixed(0) +
-            '  pitch ' + g(this.e.x).toFixed(0) +
-            '  roll ' + g(this.e.z).toFixed(0));
+            'rot (grados): yaw ' + g(this.e.y).toFixed(0) +
+            '  pitch ' + g(this.e.x).toFixed(0) + '  roll ' + g(this.e.z).toFixed(0));
         }
       });
 
       // ---------------------------------------------------------------
-      // frame-meter: una vez por segundo muestra el tiempo promedio por
-      // cuadro, el PEOR cuadro y los fps equivalentes.
+      // frame-meter: cada segundo, tiempo promedio por cuadro, PEOR cuadro y fps.
       // ---------------------------------------------------------------
       AFRAME.registerComponent('frame-meter', {
         init: function () { this.tiempos = []; this.acum = 0; },
@@ -48,40 +47,179 @@
             const n = this.tiempos.length;
             const prom = this.tiempos.reduce((a, b) => a + b, 0) / n;
             const peor = Math.max(...this.tiempos);
+            const esferas = document.querySelectorAll('#estres > a-sphere').length;
             this.el.setAttribute('text', 'value',
-              'cuadro: ' + prom.toFixed(1) + ' ms (peor ' + peor.toFixed(1) + ' ms) · ' +
-              (1000 / prom).toFixed(0) + ' fps');
+              'cuadro: ' + prom.toFixed(1) + ' ms (peor ' + peor.toFixed(1) + ' ms)  ' +
+              (1000 / prom).toFixed(0) + ' fps\nesferas extra: ' + esferas);
             this.tiempos = []; this.acum = 0;
           }
+        }
+      });
+
+      // ---------------------------------------------------------------
+      // estrellas: 1500 puntos en una esfera lejana (un solo objeto, muy liviano)
+      // ---------------------------------------------------------------
+      AFRAME.registerComponent('estrellas', {
+        init: function () {
+          const n = 1500, pos = new Float32Array(n * 3);
+          for (let i = 0; i < n; i++) {
+            const t = Math.random() * Math.PI * 2;
+            const f = Math.acos(2 * Math.random() - 1);
+            const r = 60;
+            pos[i * 3] = r * Math.sin(f) * Math.cos(t);
+            pos[i * 3 + 1] = Math.abs(r * Math.cos(f));      // solo arriba del horizonte
+            pos[i * 3 + 2] = r * Math.sin(f) * Math.sin(t);
+          }
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+          const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.35 });
+          this.el.setObject3D('mesh', new THREE.Points(geo, mat));
+        }
+      });
+
+      // ---------------------------------------------------------------
+      // tocable: al tocar/clicar un objeto cambia de color y "salta"
+      // ---------------------------------------------------------------
+      const COLORES = ['#2E86DE', '#E74C3C', '#F1C40F', '#2ECC71', '#9B59B6', '#E67E22', '#1ABC9C'];
+      AFRAME.registerComponent('tocable', {
+        init: function () {
+          const el = this.el;
+          el.classList.add('clickable');
+          el.setAttribute('animation__salto', {
+            property: 'scale', from: '1 1 1', to: '1.35 1.35 1.35',
+            dur: 180, dir: 'alternate', loop: 2, startEvents: 'click', easing: 'easeOutQuad'
+          });
+          el.addEventListener('click', function () {
+            el.setAttribute('color', COLORES[Math.floor(Math.random() * COLORES.length)]);
+          });
+        }
+      });
+
+      // ---------------------------------------------------------------
+      // boton: botones flotantes del panel de control
+      //   estres  -> agrega 300 esferas para ver subir el tiempo por cuadro
+      //   limpiar -> las quita
+      //   colores -> pinta todo de nuevo
+      // ---------------------------------------------------------------
+      AFRAME.registerComponent('boton', {
+        schema: { accion: { type: 'string' }, color: { type: 'color', default: '#34495E' } },
+        init: function () {
+          const el = this.el, data = this.data;
+          el.classList.add('clickable');
+          el.addEventListener('mouseenter', () => el.setAttribute('color', '#F39C12'));
+          el.addEventListener('mouseleave', () => el.setAttribute('color', data.color));
+          el.addEventListener('click', () => {
+            const cont = document.getElementById('estres');
+            if (data.accion === 'estres') {
+              for (let i = 0; i < 300; i++) {
+                const s = document.createElement('a-sphere');
+                s.setAttribute('radius', 0.07);
+                s.setAttribute('color', 'hsl(' + Math.floor(Math.random() * 360) + ', 80%, 60%)');
+                s.setAttribute('position',
+                  (Math.random() * 10 - 5).toFixed(2) + ' ' +
+                  (Math.random() * 4 + 0.3).toFixed(2) + ' ' +
+                  (Math.random() * -9 - 1).toFixed(2));
+                cont.appendChild(s);
+              }
+            } else if (data.accion === 'limpiar') {
+              while (cont.firstChild) cont.removeChild(cont.firstChild);
+            } else if (data.accion === 'colores') {
+              document.querySelectorAll('[tocable]').forEach(o => o.emit('click'));
+            }
+          });
         }
       });
     </script>
   </head>
   <body>
-    <!-- XRMode "xr" muestra los botones VR y AR cuando el navegador los ofrece -->
-    <a-scene xr-mode-ui="XRMode: xr" renderer="colorManagement: true">
+    <!--
+      xr-mode-ui XRMode xr : muestra los botones VR y AR si el dispositivo los ofrece
+      webxr                : pide al navegador hit-test (AR sobre el piso) y seguimiento de manos (Quest)
+      cursor + raycaster   : permite clicar con el mouse o tocar con el dedo los objetos .clickable
+      ar-hit-test          : en modo AR, al tocar la pantalla el mundo se coloca sobre el piso real
+    -->
+    <a-scene xr-mode-ui="XRMode: xr"
+             webxr="optionalFeatures: hit-test, local-floor, hand-tracking"
+             cursor="rayOrigin: mouse; fuse: false"
+             raycaster="objects: .clickable; far: 30"
+             ar-hit-test="target: #mundo"
+             renderer="colorManagement: true">
 
-      <!-- Cámara a 1,60 m (altura de los ojos) con el panel siempre delante -->
+      <!-- ===== Camara con el panel de medicion (siempre delante de los ojos) ===== -->
       <a-entity camera look-controls wasd-controls position="0 1.6 0">
+        <a-plane position="0 -0.27 -0.81" width="0.66" height="0.2" color="#000" opacity="0.55"></a-plane>
         <a-entity pose-panel position="0 -0.22 -0.8"
-                  text="value: ...; align: center; width: 0.9; color: #111"></a-entity>
+                  text="value: ...; align: center; width: 0.9; color: #FFFFFF"></a-entity>
         <a-entity frame-meter position="0 -0.32 -0.8"
-                  text="value: midiendo...; align: center; width: 0.9; color: #C0392B"></a-entity>
+                  text="value: midiendo...; align: center; width: 0.9; color: #FFD166"></a-entity>
       </a-entity>
 
-      <!-- Objetos de la escena: la cámara mira hacia z NEGATIVO, por eso todos tienen z < 0 -->
-      <a-box      position="-1 0.5 -3" rotation="0 45 0" color="#2E86DE"></a-box>
-      <a-sphere   position="0 1.25 -5" radius="1.25" color="#E74C3C"></a-sphere>
-      <a-cylinder position="1 0.75 -3" radius="0.5" height="1.5" color="#F1C40F"></a-cylinder>
-      <a-text value="Tu nombre aquí" position="0 2.8 -4" align="center" width="6" color="#1B2631"></a-text>
+      <!-- ===== Controles del Quest: un laser en cada mano, y las manos si no hay controles ===== -->
+      <a-entity laser-controls="hand: left"  raycaster="objects: .clickable; far: 30"></a-entity>
+      <a-entity laser-controls="hand: right" raycaster="objects: .clickable; far: 30"></a-entity>
+      <a-entity hand-tracking-controls="hand: left"></a-entity>
+      <a-entity hand-tracking-controls="hand: right"></a-entity>
 
-      <!-- Piso y cielo: se ocultan en modo AR para ver el mundo real -->
-      <a-plane position="0 0 -4" rotation="-90 0 0" width="4" height="4"
-               color="#7BC8A4" hide-on-enter-ar></a-plane>
-      <a-sky color="#ECECEC" hide-on-enter-ar></a-sky>
+      <!-- ===== Cielo nocturno y estrellas (se ocultan en AR para ver el aula real) ===== -->
+      <a-sky color="#0B1026" hide-on-enter-ar></a-sky>
+      <a-entity estrellas hide-on-enter-ar></a-entity>
 
-      <a-light type="ambient" intensity="0.7"></a-light>
-      <a-light type="directional" position="1 2 1" intensity="0.8"></a-light>
+      <!-- ===== Todo el mundo cuelga de #mundo: en AR se mueve completo al piso que toques ===== -->
+      <a-entity id="mundo">
+
+        <!-- Piso: la camara mira hacia z NEGATIVO, por eso todo esta en z < 0 -->
+        <a-circle position="0 0 -4" rotation="-90 0 0" radius="4.5" color="#1E3A5F" hide-on-enter-ar></a-circle>
+        <a-ring position="0 0.01 -4" rotation="-90 0 0" radius-inner="4.4" radius-outer="4.5" color="#48CAE4"></a-ring>
+
+        <!-- Objetos tocables: clic, toque o laser -> cambian de color y saltan -->
+        <a-box      tocable position="-1.3 0.5 -3" rotation="0 45 0" color="#2E86DE"
+                    animation="property: rotation; to: 0 405 0; loop: true; dur: 8000; easing: linear"></a-box>
+        <a-cylinder tocable position="1.3 0.75 -3" radius="0.45" height="1.5" color="#F1C40F"></a-cylinder>
+        <a-cone     tocable position="0 0.6 -2.6" radius-bottom="0.4" radius-top="0" height="1.2" color="#2ECC71"></a-cone>
+
+        <!-- Planeta con anillo y tres lunas en orbita -->
+        <a-entity position="0 2.4 -6.5">
+          <a-sphere tocable radius="1" color="#E74C3C"
+                    animation="property: rotation; to: 0 360 0; loop: true; dur: 20000; easing: linear"></a-sphere>
+          <a-torus radius="1.6" radius-tubular="0.03" rotation="75 0 0" color="#F5CBA7"></a-torus>
+          <a-entity animation="property: rotation; to: 0 360 0; loop: true; dur: 6000; easing: linear">
+            <a-sphere position="2.2 0 0" radius="0.18" color="#AED6F1"></a-sphere>
+          </a-entity>
+          <a-entity rotation="30 0 0">
+            <a-entity animation="property: rotation; to: 0 -360 0; loop: true; dur: 9000; easing: linear">
+              <a-sphere position="0 0 2.8" radius="0.14" color="#D7BDE2"></a-sphere>
+            </a-entity>
+          </a-entity>
+          <a-entity rotation="-20 0 0">
+            <a-entity animation="property: rotation; to: 0 360 0; loop: true; dur: 13000; easing: linear">
+              <a-sphere position="-3.3 0 0" radius="0.22" color="#F9E79F"></a-sphere>
+            </a-entity>
+          </a-entity>
+        </a-entity>
+
+        <!-- Letrero: cada estudiante pone aqui su nombre -->
+        <a-text value="Tu nombre aqui" position="0 4.3 -6.5" align="center" width="8" color="#FFFFFF"></a-text>
+
+        <!-- Panel de control flotante (clic, toque o laser) -->
+        <a-entity position="0 1.15 -2" rotation="-25 0 0">
+          <a-plane boton="accion: colores; color: #34495E" color="#34495E" position="-0.55 0 0" width="0.5" height="0.18">
+            <a-text value="COLORES" align="center" width="1.6" position="0 0 0.01"></a-text>
+          </a-plane>
+          <a-plane boton="accion: estres; color: #922B21" color="#922B21" position="0 0 0" width="0.5" height="0.18">
+            <a-text value="+300 ESFERAS" align="center" width="1.6" position="0 0 0.01"></a-text>
+          </a-plane>
+          <a-plane boton="accion: limpiar; color: #1D8348" color="#1D8348" position="0.55 0 0" width="0.5" height="0.18">
+            <a-text value="LIMPIAR" align="center" width="1.6" position="0 0 0.01"></a-text>
+          </a-plane>
+        </a-entity>
+
+        <!-- Aqui caen las esferas de la prueba de estres -->
+        <a-entity id="estres"></a-entity>
+      </a-entity>
+
+      <a-light type="ambient" intensity="0.55"></a-light>
+      <a-light type="directional" position="2 4 1" intensity="0.9"></a-light>
+      <a-light type="point" position="0 3 -4" intensity="0.6" color="#48CAE4"></a-light>
     </a-scene>
   </body>
 </html>
